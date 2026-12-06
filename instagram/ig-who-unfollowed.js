@@ -281,22 +281,22 @@
    * nello snapshot precedente e ora manca viene controllato uno per uno con
    * friendships/show (una GET, la stessa della pagina profilo): se il legame
    * esiste ancora l'account torna nella lista. Modifica le liste sul posto.
-   * unverified: quante assenze sono rimaste senza controllo (0 = tutte certe).
+   * unchecked: id delle assenze rimaste senza controllo (vuoto = tutte certe).
    * gone: id degli account che non esistono più (la verifica risponde 404).
    */
   async function verifyMissing(prev, following, followers) {
-    if (!prev) return { restored: 0, unverified: 0, gone: [] };
+    if (!prev) return { restored: 0, unchecked: [], gone: [] };
     const fgIds = new Set(following.map((u) => u.id));
     const frIds = new Set(followers.map((u) => u.id));
     const nameOf = new Map([...prev.fg, ...prev.fr]);
     const missFg = prev.fg.map((p) => p[0]).filter((id) => !fgIds.has(id));
     const missFr = prev.fr.map((p) => p[0]).filter((id) => !frIds.has(id));
     const ids = [...new Set([...missFg, ...missFr])];
-    if (!ids.length) return { restored: 0, unverified: 0, gone: [] };
+    if (!ids.length) return { restored: 0, unchecked: [], gone: [] };
     if (ids.length > CONFIG.VERIFY_MAX) {
       warn(`${ids.length} account spariti dalle liste rispetto allo scan precedente: troppi da ` +
-           `verificare uno per uno, il confronto può contenere falsi positivi.`);
-      return { restored: 0, unverified: ids.length, gone: [] };
+           `verificare uno per uno: il confronto li elenca come non verificati.`);
+      return { restored: 0, unchecked: ids, gone: [] };
     }
 
     const blank = (id) => ({ id, username: nameOf.get(id), full_name: "", is_private: null, is_verified: null });
@@ -311,8 +311,8 @@
       else {
         if (typeof rel?.following !== "boolean" || typeof rel?.followed_by !== "boolean") {
           warn(`verifica interrotta (Instagram non risponde): ${ids.length - i} account non verificati, ` +
-               `il confronto può contenere falsi positivi.`);
-          return { restored, unverified: ids.length - i, gone };
+               `il confronto li elenca come non verificati.`);
+          return { restored, unchecked: ids.slice(i), gone };
         }
         if (rel.following && missFg.includes(id)) { following.push(blank(id)); restored++; }
         if (rel.followed_by && missFr.includes(id)) { followers.push(blank(id)); restored++; }
@@ -320,7 +320,7 @@
       if (i < ids.length - 1) await waitFor(rand(CONFIG.DELAY_MIN, CONFIG.DELAY_MAX), "verifica");
     }
     if (restored) log(`${restored} account omessi da Instagram nelle liste e rimessi dopo la verifica.`);
-    return { restored, unverified: 0, gone };
+    return { restored, unchecked: [], gone };
   }
 
   /* ========================================================================
@@ -331,7 +331,7 @@
   const mySnaps = (uid = getCookie("ds_user_id")) => store.get(K_SNAPS, []).filter(isMine(uid));
 
   /** Salva lo snapshot in forma compatta, per non saturare localStorage. */
-  function pushSnapshot(uid, t, following, followers, partial, unverified, gone) {
+  function pushSnapshot(uid, t, following, followers, partial, unchecked, gone) {
     const compact = (list) => list.map((u) => [u.id, u.username]);
     const all = store.get(K_SNAPS, []);
     const mine = all.filter(isMine(uid));
@@ -344,7 +344,9 @@
     if (partial) snap.p = 1; // liste incomplete: il confronto con questo scan è inaffidabile
     // q: assenze rispetto allo scan precedente rimaste senza verifica. 0 = tutte
     // controllate; campo assente = snapshot di prima che la verifica esistesse.
-    snap.q = unverified;
+    snap.q = unchecked.length;
+    // n: quali sono. Il confronto li elenca a parte invece di contarli come cambiamenti.
+    if (unchecked.length) snap.n = unchecked;
     if (gone.length) snap.g = gone; // account chiusi scoperti in questo scan
     mine.push(snap);
     while (mine.length > CONFIG.MAX_HISTORY) mine.shift();
@@ -412,13 +414,13 @@
       const following = await fetchList(userId, "following", onProgress);
       await waitFor(rand(CONFIG.LIST_GAP_MIN, CONFIG.LIST_GAP_MAX), "");
       const followers = await fetchList(userId, "followers", onProgress);
-      const { unverified, gone } = await verifyMissing(mySnaps(userId).at(-1), following, followers);
+      const { unchecked, gone } = await verifyMissing(mySnaps(userId).at(-1), following, followers);
 
       const partial = !!expected &&
         (isShort(following.length, expected.following) || isShort(followers.length, expected.followers));
 
       const scannedAt = new Date().toISOString();
-      const { saved, count } = pushSnapshot(userId, scannedAt, following, followers, partial, unverified, gone);
+      const { saved, count } = pushSnapshot(userId, scannedAt, following, followers, partial, unchecked, gone);
       LAST = buildResult(scannedAt, following, followers, { expected, partial });
       OPENED.clear();
 
@@ -454,7 +456,7 @@
    * Visto dal vivo: con il profilo privato tornare da follower richiederebbe
    * una richiesta accettata, che non c'era.
    */
-  function computeDiff(A, B, earlier = [], closed = B.g || []) {
+  function computeDiff(A, B, earlier = [], closed = B.g || [], unchecked = B.n || []) {
     const nameOf = new Map([...A.fg, ...A.fr, ...B.fg, ...B.fr]);
     const setOf = (pairs) => new Set(pairs.map((p) => p[0]));
 
@@ -473,10 +475,14 @@
     // Un account che la verifica ha trovato chiuso è "sparito" in ogni caso,
     // anche se il legame era in una sola direzione.
     const closedIds = new Set(closed);
+    // Assenti da B ma mai verificati (Instagram ha rifiutato i controlli): di solito
+    // solo omessi dalle liste (visto dal vivo), quindi niente accuse né "hai smesso".
+    const uncheckedIds = new Set(unchecked.filter((id) => !closedIds.has(id)));
     const unfollowedYou = [];
     const vanished = [];
     const vanishedIds = new Set();
     for (const id of goneFromFollowers) {
+      if (uncheckedIds.has(id)) continue;
       if (closedIds.has(id) || (aFg.has(id) && !bFg.has(id))) { vanished.push(mk(id)); vanishedIds.add(id); }
       else unfollowedYou.push(mk(id));
     }
@@ -509,7 +515,8 @@
       unfollowedYou,
       vanished,
       newFollowers: newFr.filter((id) => !seenFr.has(id)).map(mk),
-      youUnfollowed: [...aFg].filter((id) => !bFg.has(id) && !vanishedIds.has(id)).map(mk),
+      youUnfollowed: [...aFg].filter((id) => !bFg.has(id) && !vanishedIds.has(id) && !uncheckedIds.has(id)).map(mk),
+      unchecked: [...uncheckedIds].filter((id) => (aFr.has(id) && !bFr.has(id)) || (aFg.has(id) && !bFg.has(id))).map(mk),
       youFollowed: newFg.filter((id) => !seenFg.has(id)).map(mk),
       reactivated: [...new Set(back)].map(mk),
       // Mancavano solo nello snapshot A: non sono cambiamenti veri.
@@ -537,10 +544,12 @@
       warn("indici snapshot non validi: IU.history() mostra quelli disponibili");
       return null;
     }
-    if (A.t > B.t) [A, B] = [B, A]; // sempre dal più vecchio al più recente
+    if (snaps.indexOf(A) > snaps.indexOf(B)) [A, B] = [B, A]; // sempre dal più vecchio al più recente
 
-    const res = computeDiff(A, B, snaps.filter((x) => x.t < A.t),
-      [B, ...snaps.filter((x) => x.t > A.t && x.t < B.t)].flatMap((x) => x.g || []));
+    // Per posizione, non per orario: due scan nello stesso istante restano in ordine.
+    const iA = snaps.indexOf(A), iB = snaps.indexOf(B);
+    const res = computeDiff(A, B, snaps.slice(0, iA),
+      [B, ...snaps.slice(iA + 1, iB)].flatMap((x) => x.g || []), B.n || []);
 
     const keep = keepSet();
     const show = (label, list, color) => {
@@ -562,6 +571,7 @@
     show("❌ TI HANNO TOLTO IL FOLLOW", res.unfollowedYou, "#e05252");
     show("👻 spariti (account chiuso o disattivato, o ti hanno bloccato)", res.vanished, "#c0a050");
     show("🔄 riattivati (account disattivato per un periodo: il follow è rimasto)", res.reactivated, "#888");
+    show("❓ non verificati (mancano dalle liste ma Instagram ha rifiutato i controlli: di solito non è cambiato nulla)", res.unchecked, "#888");
     show("✅ nuovi follower", res.newFollowers, "#5cb85c");
     show("↩️  hai smesso di seguire", res.youUnfollowed, "#888");
     show("➡️  hai iniziato a seguire", res.youFollowed, "#888");
@@ -708,6 +718,7 @@ ${r.partial || d?.unreliable ? `<div class="sub">⚠️ Liste incomplete o non v
 ${d ? section("❌ Ti hanno tolto il follow", notKept(d.unfollowedYou), "gone") : ""}
 ${d ? section("👻 Spariti (account chiuso o disattivato, o ti hanno bloccato)", notKept(d.vanished), "") : ""}
 ${d ? section("🔄 Riattivati (il follow è rimasto)", d.reactivated, "") : ""}
+${d ? section("❓ Non verificati (Instagram ha rifiutato i controlli: di solito non è cambiato nulla)", d.unchecked, "") : ""}
 ${d ? section("✅ Nuovi follower", d.newFollowers, "") : ""}
 ${section("Non ti seguono", targets, "")}
 ${section("Ti seguono ma non li segui", r.youDontFollowBack, "")}

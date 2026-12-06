@@ -80,7 +80,10 @@ follows. Two checks prevent that:
   gaps). If Instagram refuses a check, the scan stops checking, completes, and says how many
   accounts are unverified. In both cases the snapshot is marked as unverified: `history()`
   shows it as not complete and any `diff()` that uses it warns about false unfollows, also
-  after a reload and without profile numbers.
+  after a reload and without profile numbers. The snapshot also keeps which accounts were left
+  unchecked (field `n`): `diff()` lists them under "non verificati" instead of "ti hanno tolto
+  il follow", "spariti" or "hai smesso di seguire". Seen live: a mutual follow left out of
+  both lists, checks refused, and the comparison said it had been unfollowed.
 - **In `IU.diff()`**, an account that is "new" but already appeared in an older snapshot is
   counted as reappeared and not listed as new, but only when the absences of the previous
   snapshot were not all checked (unverified, incomplete, or saved before the checks existed).

@@ -362,7 +362,8 @@ test("diff: a comparison with an incomplete scan is marked as unreliable", async
   const d = page.IU.diff();
 
   assert.equal(d.unreliable, true);
-  assert.equal(d.unfollowedYou.length, 50, "the missing accounts look like unfollows: hence the warning");
+  assert.equal(d.unfollowedYou.length, 0, "unchecked absences are not accusations");
+  assert.equal(d.unchecked.length, 50);
   assert.ok(page.said("warn", /uno dei due scan era incompleto/));
   assert.ok(page.said("warn", /50 account spariti.*troppi da verificare/));
   assert.ok(!page.requests.some((r) => r.url.includes("/friendships/show/")));
@@ -706,6 +707,41 @@ test("verify: when Instagram refuses the checks the scan completes and says what
   assert.equal(page.requests.filter((r) => r.url.includes("/show/")).length, 1, "stops at the first refusal");
 });
 
+test("diff: accounts left unchecked by a refused verification are not reported as changes (seen live)", async () => {
+  // Live 2026-12-06: a mutual omitted from both lists, checks refused with 7 left,
+  // and the diff said "hai smesso di seguire" although nothing had changed.
+  const instagram = new FakeInstagram({ following: [user(1), user(2), user(3)], followers: [user(1), user(2), user(3)] });
+  const page = loadScript({ instagram });
+  await page.IU.scan();
+  instagram.hidden = new Set([2, 3]);
+  instagram.override = (url) => (url.pathname.includes("/show/") ? { status: 429, body: {} } : null);
+  await page.IU.scan();
+  const d = page.IU.diff();
+
+  assert.deepEqual(names(d.youUnfollowed), []);
+  assert.deepEqual(names(d.unfollowedYou), []);
+  assert.deepEqual(names(d.vanished), []);
+  assert.deepEqual(names(d.unchecked).sort(), ["user2", "user3"]);
+  assert.ok(page.said("log", /non verificati.*\(2\)/));
+});
+
+test("diff: an account left unchecked and back in the next scan is not a new follow", async () => {
+  const instagram = new FakeInstagram({ following: [user(1), user(2)], followers: [user(1), user(2)] });
+  const page = loadScript({ instagram });
+  await page.IU.scan();
+  instagram.hidden = new Set([2]);
+  instagram.override = (url) => (url.pathname.includes("/show/") ? { status: 429, body: {} } : null);
+  await page.IU.scan();
+  instagram.hidden = new Set();
+  instagram.override = null;
+  await page.IU.scan();
+  const d = page.IU.diff();
+
+  assert.deepEqual(names(d.youFollowed), []);
+  assert.deepEqual(names(d.newFollowers), []);
+  assert.deepEqual(names(d.reappeared), ["user2"]);
+});
+
 test("verify: a block signal during the checks stops everything", async () => {
   const instagram = new FakeInstagram({ following: [user(1)], followers: [] });
   const page = loadScript({ instagram });
@@ -762,7 +798,8 @@ test("diff: a scan whose missing accounts were too many to check is marked as un
   await page.IU.scan();
   const d = page.IU.diff();
 
-  assert.equal(d.unfollowedYou.length, 50);
+  assert.equal(d.unfollowedYou.length, 0, "unchecked absences are not accusations");
+  assert.equal(d.unchecked.length, 50);
   assert.equal(d.unreliable, true);
   assert.ok(page.said("warn", /uno dei due scan era incompleto o non verificato/));
   page.IU.history();
