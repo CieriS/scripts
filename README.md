@@ -2,7 +2,8 @@
 
 Small personal automation scripts, grouped by area. Each script is self-contained: nothing to
 build, and no dependencies to install by hand (the audio, media and video scripts declare their
-own and run with `uv run`).
+own and run with `uv run`). The one exception is the documents script, which calls two
+converters installed once with `uv tool install` (see [`docs/README.md`](docs/README.md)).
 
 | Area | Folder | What is inside |
 |---|---|---|
@@ -11,6 +12,7 @@ own and run with `uv run`).
 | Audio | [`audio/`](audio/) | Song tempo converted into video frames; songs split into stems and the guitar into MIDI |
 | Media | [`media/`](media/) | Photos and videos sorted by kind and subject (landscape, food, people), for editing |
 | Video | [`video/`](video/) | Full transcript of an online video or multi-video post (YouTube, Instagram, Reddit, X…) as clean text, from subtitles or local speech recognition |
+| Documents | [`docs/`](docs/) | Files converted to Markdown for LLMs: PDFs with Docling, everything else with MarkItDown |
 | Processes | [`devps/`](devps/) | Read-only list of running development processes and containers: age, usage, exposed ports |
 
 ## Where to look
@@ -24,6 +26,7 @@ own and run with `uv run`).
 | Split songs into stems, guitar into MIDI | [`audio/README.md`](audio/README.md) |
 | Sort photos and videos by subject | [`media/README.md`](media/README.md) |
 | Get the transcript of a video | [`video/README.md`](video/README.md) |
+| Convert a file to Markdown for an LLM | [`docs/README.md`](docs/README.md) |
 | See forgotten development processes | [`devps/README.md`](devps/README.md) |
 | Check your changes or add a script | [Development](#development) |
 | Understand why the repository is shaped this way | [Decisions](#decisions) |
@@ -49,6 +52,9 @@ own and run with `uv run`).
 ├── video/
 │   ├── README.md                   # usage, options, source choice, limitations
 │   └── transcript.py               # transcript of a video: subtitles, else local mlx-whisper
+├── docs/
+│   ├── README.md                   # filedot: usage, routing, output, tests, limitations
+│   └── filedot.py                  # files to Markdown: Docling for PDFs, MarkItDown otherwise
 ├── devps/
 │   ├── README.md                   # sections, selection rules, limitations
 │   └── devps.py                    # running development processes, containers, TCP listeners
@@ -61,6 +67,7 @@ own and run with `uv run`).
 │   ├── test_sort_media.py               # Python tests of the media script (fake classifier)
 │   ├── test_transcript.py               # Python tests of the video script (fake yt-dlp)
 │   ├── test_devps.py                    # Python tests of devps (invented ps, lsof and docker output)
+│   ├── test_filedot.py                  # Python tests of filedot (fake converters; real ones end to end)
 │   └── fixtures/video/                  # hand-written WebVTT files, invented text only
 ├── check.sh                        # lint, syntax check and tests (also run by CI)
 └── .github/                        # CI workflow and Dependabot
@@ -162,6 +169,20 @@ uv run video/transcript.py "https://youtu.be/VIDEO_ID" | pbcopy
 
 Options, source choice and limitations are in [`video/README.md`](video/README.md).
 
+## Documents
+
+`filedot.py` converts files to Markdown so that an LLM reads them with fewer tokens: PDFs go to
+Docling (layout and tables), everything else to MarkItDown (fast); `--fast` and `--precise`
+override the choice. The Markdown is written next to each source unless `-o` or `--stdout` is
+given, and an existing file is never overwritten without `-f`. Both converters are `uv tool`s
+the script calls as commands.
+
+```bash
+uv run docs/filedot.py report.pdf notes.docx
+```
+
+Options, routing, output and limitations are in [`docs/README.md`](docs/README.md).
+
 ## Development
 
 ```bash
@@ -174,8 +195,9 @@ Runs `shellcheck` on every tracked `*.sh`, `node --check` on every tracked `*.js
 (`unittest`); nothing to install. It only looks at tracked files: `git add` a new file first. CI
 runs the same command on every push to `development` and on Dependabot's pull requests.
 
-Requirements: `bash`, `shellcheck`, `node`, `python3`; `uv` only to run the audio, media and
-video scripts, `yt-dlp` for the video script, `ffmpeg` for the media script's video tests
+Requirements: `bash`, `shellcheck`, `node`, `python3`; `uv` only to run the audio, media,
+video and documents scripts, `yt-dlp` for the video script, `markitdown` and `docling` (`uv tool install`) for
+the documents script's end-to-end tests (skipped without them), `ffmpeg` for the media script's video tests
 (skipped without it).
 
 Changes are made on a branch, checked with `./check.sh` and merged locally into `development`,
@@ -208,6 +230,11 @@ Adding a script:
   install them on demand, so the repository still has no setup step. The logic lives in plain
   functions and the heavy libraries are imported only where the audio or the images are read,
   so the tests run with the standard library alone.
+- **Document converters as `uv tool`s, not inline dependencies.** `filedot.py` calls
+  `markitdown` and `docling` as commands: Docling pulls PyTorch and its models, and as tools
+  installed once both stay usable on their own from the shell, are updated with
+  `uv tool upgrade --all`, and keep the script itself free of dependencies and fast to start.
+  The cost is one manual install step, which the script prints when a tool is missing.
 - **Media are classified locally with CLIP, zero-shot.** No cloud service (private photos,
   cost per image) and no training: a category is a few English phrases, so adding one is a
   one-line change. Files are copied by default and never overwritten, so a wrong
