@@ -29,10 +29,11 @@ commands and has no Python dependency of its own):
 
 ```bash
 uv tool install 'markitdown[all]'
-uv tool install docling
+uv tool install docling --with ocrmac    # on other systems: uv tool install docling
 ```
 
-When a converter that a file needs is missing, the script prints the exact install command and
+`ocrmac` is the native macOS OCR (Apple Vision), which the script asks Docling to use on macOS:
+see [OCR](#ocr). When a converter that a file needs is missing, the script prints the exact install command and
 exits with code 1 before converting anything. The first Docling run downloads its models
 (about 20 seconds, into `~/.cache/huggingface`).
 
@@ -59,6 +60,15 @@ exits with code 1 before converting anything. The first Docling run downloads it
   EPUB, e-mail (`eml`, `msg`), iWork (`pages`, `key`, `numbers`), WebVTT and images (`png`,
   `jpg`, `tiff`…). Left out on purpose: audio and video (Docling transcribes them, that is not
   a document conversion), `json` (Docling's own format) and `xml` (patent and article schemas).
+
+### OCR
+
+Docling reads scanned pages and pictures of text with OCR. Its automatic engine, RapidOCR on
+PyTorch, does not work with Docling 2.159: the detection weights it ships
+(`PP-OCRv6_det_small.pth`) are a legacy pickle that PyTorch 2.6 and later refuse to load
+(`UnpicklingError … weights_only=True`), so every PDF that needs OCR failed (#24). On macOS the
+script passes `--ocr-engine ocrmac`, Apple's Vision OCR, which loads no PyTorch weights; on
+other systems Docling's default is kept. PDFs with a text layer never reach the OCR engine.
 
 ### Output
 
@@ -94,8 +104,10 @@ is 1 when at least one file failed, 2 for wrong options, 0 otherwise.
   needed, as in CI): output naming, `-f`, `--stdout`, empty output, converter errors, temporary
   directory removed also on failure, missing tool, many files with one missing;
 - eight end-to-end scenarios with the real converters on generated fixtures (a hand-built PDF,
-  DOCX and HTML from macOS `textutil`): skipped when the tools, or `textutil`, are missing.
-  They take about 25 seconds, mostly Docling loading its models.
+  DOCX and HTML from macOS `textutil`): skipped when the tools, or `textutil`, are missing;
+- a ninth on a scanned PDF (a page of text rasterized with macOS `sips`, picture only), which
+  must be read through OCR: skipped off macOS.
+  They take about 45 seconds, mostly Docling loading its models.
 
 ```bash
 python3 -m unittest tests.test_tomd -v
@@ -103,8 +115,10 @@ python3 -m unittest tests.test_tomd -v
 
 ### Limitations
 
-- Scanned PDFs rely on Docling's OCR (on by default); MarkItDown (`--fast`) reads only the text
-  layer and returns nothing for a scan, which is reported as an empty output.
+- Scanned PDFs rely on Docling's OCR (on by default; ocrmac on macOS); MarkItDown (`--fast`) reads
+  only the text layer and returns nothing for a scan, which is reported as an empty output.
+- Off macOS the OCR is Docling's default engine, which fails as described in [OCR](#ocr) until
+  RapidOCR or Docling ship weights PyTorch accepts.
 - Two inputs with the same name in the same folder (`doc.docx`, `doc.html`) map to the same
   `doc.md`: the second is skipped. Use `-o` for one of them.
 - Password-protected PDFs are not supported.

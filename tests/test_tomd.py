@@ -29,7 +29,13 @@ spec.loader.exec_module(fd)
 
 def make_pdf(text: str) -> bytes:
     """Smallest valid one-page PDF with a line of Helvetica text."""
-    stream = f"BT /F1 24 Tf 72 720 Td ({text}) Tj ET".encode()
+    return make_pdf_lines([text], size=24)
+
+
+def make_pdf_lines(lines: list[str], size: int = 22) -> bytes:
+    """One-page PDF with lines of Helvetica text."""
+    shown = " ".join(f"({line}) '" for line in lines)
+    stream = f"BT /F1 {size} Tf 72 {744 - size} Td {size + 8} TL {shown} ET".encode()
     objects = [
         b"<< /Type /Catalog /Pages 2 0 R >>",
         b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
@@ -57,8 +63,9 @@ case "$1" in *empty*) exit 0;; *broken*) echo "boom" >&2; exit 3;; esac
 echo "# markitdown: $(basename "$1")"
 """
 FAKE_DOCLING = """#!/bin/sh
-# docling convert --to md --image-export-mode placeholder --output DIR SRC
-out="$7"; src="$8"
+# docling convert ... --output DIR SRC: DIR follows --output, SRC is the last argument
+while [ "$#" -gt 1 ]; do [ "$1" = "--output" ] && out="$2"; shift; done
+src="$1"
 mkdir -p "$out"
 name=$(basename "$src"); stem="${name%.*}"
 echo "# docling: $name" > "$out/$stem.md"
@@ -228,7 +235,8 @@ class MainWithFakes(Workdir):
 
     def test_docling_failure_cleans_up_and_fails(self):
         src = self.file("doc.pdf", make_pdf("x"))
-        failing = '#!/bin/sh\nmkdir -p "$7"; echo "# half" > "$7/doc.md"; echo rotto >&2; exit 1\n'
+        failing = ('#!/bin/sh\nwhile [ "$#" -gt 1 ]; do [ "$1" = "--output" ] && out="$2"; shift; done\n'
+                   'mkdir -p "$out"; echo "# half" > "$out/doc.md"; echo rotto >&2; exit 1\n')
         (code, _, err), left = self.run_with_tmpdir([str(src)], docling_body=failing)
         self.assertEqual(code, 1)
         self.assertIn("rotto", err)
@@ -314,6 +322,29 @@ class MainWithFakes(Workdir):
         self.assertEqual(code, 2)
         self.assertIn("escludono", err)
 
+    def test_docling_called_with_native_ocr_on_macos(self):
+        calls = []
+        def fake_run(cmd, **kwargs):
+            calls.append(cmd)
+            out = pathlib.Path(cmd[cmd.index("--output") + 1])
+            out.mkdir(parents=True)
+            (out / "doc.md").write_text("# ok")
+            return subprocess.CompletedProcess(cmd, 0, "", "")
+        src = self.file("doc.pdf", make_pdf("x"))
+        with mock.patch.object(fd, "OCR_ARGS", ["--ocr-engine", "ocrmac"]), \
+                mock.patch.object(fd.subprocess, "run", fake_run):
+            self.assertEqual(fd.run_docling(src), "# ok")
+        self.assertEqual(calls[0][calls[0].index("--ocr-engine") + 1], "ocrmac")
+        self.assertEqual(calls[0][-1], str(src.resolve()))
+
+    def test_macos_flags_follow_platform(self):
+        if sys.platform == "darwin":
+            self.assertEqual(fd.OCR_ARGS, ["--ocr-engine", "ocrmac"])
+            self.assertIn("--with ocrmac", fd.INSTALL[fd.DOCLING])
+        else:
+            self.assertEqual(fd.OCR_ARGS, [])
+            self.assertEqual(fd.INSTALL[fd.DOCLING], "uv tool install docling")
+
     def test_missing_tool_prints_install_command(self):
         src = self.file("a.pdf", make_pdf("x"))
         with FakeTools(docling=False):
@@ -336,6 +367,29 @@ class MainWithFakes(Workdir):
 
 REAL_TOOLS = shutil.which("markitdown") and shutil.which("docling")
 TEXTUTIL = shutil.which("textutil")
+SIPS = shutil.which("sips")
+
+SCAN_LINES = [
+    "Meeting notes",
+    "The project starts on Monday morning.",
+    "Bring the signed contract and two copies.",
+    "The budget stays the same this quarter.",
+    "Next meeting is on Friday.",
+]
+
+
+def make_scanned_pdf(directory: pathlib.Path) -> pathlib.Path:
+    """A PDF whose only content is a picture of text, as a scanner makes it: a text PDF
+    rasterized with macOS `sips` (PDF -> PNG -> PDF). Docling needs OCR to read it."""
+    text_pdf = directory / "text-source.pdf"
+    text_pdf.write_bytes(make_pdf_lines(SCAN_LINES))
+    png = directory / "page.png"
+    for args in (["-s", "format", "png", "-Z", "2200", str(text_pdf), "--out", str(png)],
+                 ["-s", "format", "pdf", str(png), "--out", str(directory / "scan.pdf")]):
+        subprocess.run(["sips", *args], check=True, capture_output=True)
+    text_pdf.unlink()
+    png.unlink()
+    return directory / "scan.pdf"
 
 
 @unittest.skipUnless(REAL_TOOLS, "markitdown e docling non installati")
@@ -410,6 +464,21 @@ class EndToEnd(Workdir):
         self.assertEqual(result.returncode, 2)
         self.assertIn("escludono", result.stderr)
         self.assertFalse((self.dir / "doc.md").exists())
+
+
+@unittest.skipUnless(REAL_TOOLS and SIPS and sys.platform == "darwin",
+                     "markitdown, docling o sips (macOS) non disponibili")
+class EndToEndOcr(Workdir):
+    """A scanned PDF (picture only, no text layer). Docling's automatic OCR engine, RapidOCR
+    on PyTorch, failed on it with UnpicklingError (#24); on macOS tomd uses ocrmac."""
+
+    def test_9_scanned_pdf_read_with_ocr(self):
+        scan = make_scanned_pdf(self.dir)
+        self.assertNotIn(b"contract", scan.read_bytes())  # no text layer: OCR is needed
+        result = subprocess.run([sys.executable, str(SCRIPT), "scan.pdf"],
+                                capture_output=True, text=True, cwd=self.dir)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("signed contract", (self.dir / "scan.md").read_text())
 
 
 if __name__ == "__main__":

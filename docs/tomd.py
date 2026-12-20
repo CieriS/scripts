@@ -15,6 +15,7 @@ supports (DOCUMENT_FORMATS below). Both converters are external `uv tool`s, call
 commands: this script has no Python dependency. The Markdown is written next to the source
 with the .md extension unless -o or --stdout is given; an existing output is kept unless -f.
 Docling writes into a temporary directory that is always removed; images are never extracted.
+On macOS Docling's OCR is the native Vision engine (ocrmac), installed with Docling.
 Output messages are in Italian.
 """
 
@@ -35,9 +36,14 @@ EXIT_USAGE = 2
 
 MARKITDOWN = "markitdown"
 DOCLING = "docling"
+# Docling's automatic OCR engine is RapidOCR on PyTorch, whose bundled detection weights are a
+# legacy pickle that PyTorch >= 2.6 refuses to load (UnpicklingError, #24). On macOS the native
+# Vision OCR (ocrmac) has no PyTorch weights at all; it must be installed into Docling's tool.
+IS_MACOS = sys.platform == "darwin"
+OCR_ARGS = ["--ocr-engine", "ocrmac"] if IS_MACOS else []
 INSTALL = {
     MARKITDOWN: "uv tool install 'markitdown[all]'",
-    DOCLING: "uv tool install docling",
+    DOCLING: "uv tool install docling --with ocrmac" if IS_MACOS else "uv tool install docling",
 }
 
 # Formats `docling convert` accepts that --precise allows, from docling's FormatToExtensions
@@ -180,7 +186,7 @@ def run_docling(source: Path) -> str:
             target = link
         out_dir = work / "out"
         result = subprocess.run(
-            [DOCLING, "convert", "--to", "md", "--image-export-mode", "placeholder",
+            [DOCLING, "convert", "--to", "md", "--image-export-mode", "placeholder", *OCR_ARGS,
              "--output", str(out_dir), str(target)],
             capture_output=True, text=True,
         )

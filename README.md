@@ -235,6 +235,8 @@ Adding a script:
   installed once both stay usable on their own from the shell, are updated with
   `uv tool upgrade --all`, and keep the script itself free of dependencies and fast to start.
   The cost is one manual install step, which the script prints when a tool is missing.
+  Docling is installed `--with ocrmac`: on macOS the script uses Apple's OCR, because Docling's
+  default OCR engine cannot load its own weights with current PyTorch (#24).
 - **Media are classified locally with CLIP, zero-shot.** No cloud service (private photos,
   cost per image) and no training: a category is a few English phrases, so adding one is a
   one-line change. Files are copied by default and never overwritten, so a wrong
