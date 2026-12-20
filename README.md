@@ -53,8 +53,8 @@ converters installed once with `uv tool install` (see [`docs/README.md`](docs/RE
 │   ├── README.md                   # usage, options, source choice, limitations
 │   └── transcript.py               # transcript of a video: subtitles, else local mlx-whisper
 ├── docs/
-│   ├── README.md                   # filedot: usage, routing, output, tests, limitations
-│   └── filedot.py                  # files to Markdown: Docling for PDFs, MarkItDown otherwise
+│   ├── README.md                   # tomd: usage, routing, output, tests, limitations
+│   └── tomd.py                     # files to Markdown: Docling for PDFs, MarkItDown otherwise
 ├── devps/
 │   ├── README.md                   # sections, selection rules, limitations
 │   └── devps.py                    # running development processes, containers, TCP listeners
@@ -67,7 +67,7 @@ converters installed once with `uv tool install` (see [`docs/README.md`](docs/RE
 │   ├── test_sort_media.py               # Python tests of the media script (fake classifier)
 │   ├── test_transcript.py               # Python tests of the video script (fake yt-dlp)
 │   ├── test_devps.py                    # Python tests of devps (invented ps, lsof and docker output)
-│   ├── test_filedot.py                  # Python tests of filedot (fake converters; real ones end to end)
+│   ├── test_tomd.py                     # Python tests of tomd (fake converters; real ones end to end)
 │   └── fixtures/video/                  # hand-written WebVTT files, invented text only
 ├── check.sh                        # lint, syntax check and tests (also run by CI)
 └── .github/                        # CI workflow and Dependabot
@@ -171,14 +171,14 @@ Options, source choice and limitations are in [`video/README.md`](video/README.m
 
 ## Documents
 
-`filedot.py` converts files to Markdown so that an LLM reads them with fewer tokens: PDFs go to
+`tomd.py` converts files to Markdown so that an LLM reads them with fewer tokens: PDFs go to
 Docling (layout and tables), everything else to MarkItDown (fast); `--fast` and `--precise`
 override the choice. The Markdown is written next to each source unless `-o` or `--stdout` is
 given, and an existing file is never overwritten without `-f`. Both converters are `uv tool`s
 the script calls as commands.
 
 ```bash
-uv run docs/filedot.py report.pdf notes.docx
+uv run docs/tomd.py report.pdf notes.docx
 ```
 
 Options, routing, output and limitations are in [`docs/README.md`](docs/README.md).
@@ -230,7 +230,7 @@ Adding a script:
   install them on demand, so the repository still has no setup step. The logic lives in plain
   functions and the heavy libraries are imported only where the audio or the images are read,
   so the tests run with the standard library alone.
-- **Document converters as `uv tool`s, not inline dependencies.** `filedot.py` calls
+- **Document converters as `uv tool`s, not inline dependencies.** `tomd.py` calls
   `markitdown` and `docling` as commands: Docling pulls PyTorch and its models, and as tools
   installed once both stay usable on their own from the shell, are updated with
   `uv tool upgrade --all`, and keep the script itself free of dependencies and fast to start.

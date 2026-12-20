@@ -6,7 +6,7 @@
 """Convert files to Markdown, to hand them to an LLM with fewer tokens.
 
 Usage:
-    uv run docs/filedot.py [--fast | --precise] [-o FILE | --stdout] [-f] FILE [FILE ...]
+    uv run docs/tomd.py [--fast | --precise] [-o FILE | --stdout] [-f] FILE [FILE ...]
 
 PDFs (by extension, any case, or by the %PDF magic bytes when the file has no extension) go
 to Docling, accurate on layout and tables; every other file goes to MarkItDown, fast and broad.
@@ -56,12 +56,12 @@ PDF_MAGIC = b"%PDF"
 
 HELP_EXAMPLES = """\
 esempi:
-  filedot report.pdf                 report.md accanto al PDF (Docling)
-  filedot --fast report.pdf          stesso PDF con MarkItDown, più veloce
-  filedot --precise slides.pptx      PPTX con Docling
-  filedot -o note.md appunti.docx    output con un nome scelto
-  filedot --stdout pagina.html | pbcopy
-  filedot -f *.docx                  converte tutti, sovrascrive i .md esistenti
+  tomd report.pdf                 report.md accanto al PDF (Docling)
+  tomd --fast report.pdf          stesso PDF con MarkItDown, più veloce
+  tomd --precise slides.pptx      PPTX con Docling
+  tomd -o note.md appunti.docx    output con un nome scelto
+  tomd --stdout pagina.html | pbcopy
+  tomd -f *.docx                  converte tutti, sovrascrive i .md esistenti
 """
 
 
@@ -170,7 +170,7 @@ def run_markitdown(source: Path) -> str:
 def run_docling(source: Path) -> str:
     """Docling names its output after the input and needs the extension to pick the format:
     the input is linked into the temporary directory as <stem>.pdf when it has none."""
-    with tempfile.TemporaryDirectory(prefix="filedot-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="tomd-") as tmp:
         work = Path(tmp)
         target = source.resolve()
         if not extension(source):
@@ -197,7 +197,7 @@ CONVERTERS = {MARKITDOWN: run_markitdown, DOCLING: run_docling}
 
 
 def write_atomic(path: Path, text: str) -> None:
-    tmp = path.with_name(f".{path.name}.filedot-tmp")
+    tmp = path.with_name(f".{path.name}.tomd-tmp")
     try:
         tmp.write_text(text, encoding="utf-8")
         tmp.replace(path)
@@ -246,7 +246,7 @@ def convert(job: Job, force: bool, err=None, out=None) -> bool:
 
 def parse_args(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        prog="filedot",
+        prog="tomd",
         description="Converte file in Markdown: PDF con Docling, il resto con MarkItDown.",
         epilog=HELP_EXAMPLES,
         formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -269,12 +269,12 @@ def main(argv: list[str] | None = None) -> int:
     try:
         jobs = plan(args.files, args.fast, args.precise, args.output, args.stdout)
     except UsageError as exc:
-        print(f"filedot: {exc}", file=sys.stderr)
+        print(f"tomd: {exc}", file=sys.stderr)
         return EXIT_USAGE
     missing = missing_tools(jobs)
     if missing:
         for tool in missing:
-            print(f"filedot: {tool} non è nel PATH. Installalo con: {INSTALL[tool]}",
+            print(f"tomd: {tool} non è nel PATH. Installalo con: {INSTALL[tool]}",
                   file=sys.stderr)
         return EXIT_FAILED
     results = [convert(job, args.force) for job in jobs]

@@ -1,4 +1,4 @@
-"""Tests of docs/filedot.py.
+"""Tests of docs/tomd.py.
 
 Unit tests use fake `markitdown` and `docling` commands put first on PATH (CI has neither).
 End-to-end tests run the real tools on generated fixtures (a hand-built PDF, DOCX and HTML made
@@ -19,9 +19,9 @@ import unittest
 from unittest import mock
 
 ROOT = pathlib.Path(__file__).parent.parent
-SCRIPT = ROOT / "docs" / "filedot.py"
+SCRIPT = ROOT / "docs" / "tomd.py"
 
-spec = importlib.util.spec_from_file_location("filedot", SCRIPT)
+spec = importlib.util.spec_from_file_location("tomd", SCRIPT)
 fd = importlib.util.module_from_spec(spec)
 sys.modules[spec.name] = fd  # dataclasses look the module up (Python 3.9)
 spec.loader.exec_module(fd)
@@ -347,23 +347,23 @@ class EndToEnd(Workdir):
                               capture_output=True, text=True, cwd=self.dir)
 
     def test_1_pdf_with_docling(self):
-        self.file("doc.pdf", make_pdf("Hello filedot"))
+        self.file("doc.pdf", make_pdf("Hello tomd"))
         result = self.run_cli("doc.pdf")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("Hello filedot", (self.dir / "doc.md").read_text())
+        self.assertIn("Hello tomd", (self.dir / "doc.md").read_text())
         self.assertIn("[docling,", result.stderr)
         self.assertEqual(sorted(p.name for p in self.dir.iterdir()), ["doc.md", "doc.pdf"])
 
     def test_2_pdf_fast_with_markitdown(self):
-        self.file("doc.pdf", make_pdf("Hello filedot"))
+        self.file("doc.pdf", make_pdf("Hello tomd"))
         result = self.run_cli("--fast", "doc.pdf")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("Hello filedot", (self.dir / "doc.md").read_text())
+        self.assertIn("Hello tomd", (self.dir / "doc.md").read_text())
         self.assertIn("[markitdown,", result.stderr)
 
     @unittest.skipUnless(TEXTUTIL, "textutil (macOS) non disponibile")
     def test_3_docx_and_html_with_markitdown(self):
-        (self.dir / "src.txt").write_text("Ciao filedot\n")
+        (self.dir / "src.txt").write_text("Ciao tomd\n")
         for fmt in ("docx", "html"):
             subprocess.run(["textutil", "-convert", fmt, "-output", f"doc.{fmt}", "src.txt"],
                            cwd=self.dir, check=True)
@@ -371,28 +371,28 @@ class EndToEnd(Workdir):
         result = self.run_cli("doc.docx", "page.html")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stderr.count("[markitdown,"), 2)
-        self.assertIn("Ciao filedot", (self.dir / "doc.md").read_text())
-        self.assertIn("Ciao filedot", (self.dir / "page.md").read_text())
+        self.assertIn("Ciao tomd", (self.dir / "doc.md").read_text())
+        self.assertIn("Ciao tomd", (self.dir / "page.md").read_text())
 
     def test_4_extensionless_pdf(self):
-        self.file("scan", make_pdf("Hello filedot"))
+        self.file("scan", make_pdf("Hello tomd"))
         result = self.run_cli("scan")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("[docling,", result.stderr)
-        self.assertIn("Hello filedot", (self.dir / "scan.md").read_text())
+        self.assertIn("Hello tomd", (self.dir / "scan.md").read_text())
 
     def test_5_existing_output_kept(self):
-        self.file("doc.pdf", make_pdf("Hello filedot"))
+        self.file("doc.pdf", make_pdf("Hello tomd"))
         (self.dir / "doc.md").write_text("old")
         result = self.run_cli("--fast", "doc.pdf")
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual((self.dir / "doc.md").read_text(), "old")
 
     def test_6_stdout_creates_no_file(self):
-        self.file("doc.pdf", make_pdf("Hello filedot"))
+        self.file("doc.pdf", make_pdf("Hello tomd"))
         result = self.run_cli("--fast", "--stdout", "doc.pdf")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("Hello filedot", result.stdout)
+        self.assertIn("Hello tomd", result.stdout)
         self.assertEqual([p.name for p in self.dir.iterdir()], ["doc.pdf"])
 
     def test_7_many_files_one_missing(self):

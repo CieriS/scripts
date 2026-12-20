@@ -1,6 +1,6 @@
 # Documents
 
-## `filedot.py`
+## `tomd.py`
 
 Converts one or more files to Markdown, so that they can be handed to an LLM with far fewer
 tokens than the original PDF, DOCX or HTML. Two converters do the work, each the better choice
@@ -12,15 +12,15 @@ for part of the files:
 | [MarkItDown](https://github.com/microsoft/markitdown) | everything else; PDFs with `--fast` | fast, many formats (Office, HTML, CSV, EPUB, ZIP…) |
 
 ```bash
-uv run docs/filedot.py report.pdf               # report.md next to the PDF (Docling)
-uv run docs/filedot.py --fast report.pdf        # same PDF with MarkItDown
-uv run docs/filedot.py --precise slides.pptx    # PPTX with Docling
-uv run docs/filedot.py -o notes.md draft.docx   # chosen output name
-uv run docs/filedot.py --stdout page.html | pbcopy
-uv run docs/filedot.py -f *.docx                # overwrite existing .md files
+uv run docs/tomd.py report.pdf               # report.md next to the PDF (Docling)
+uv run docs/tomd.py --fast report.pdf        # same PDF with MarkItDown
+uv run docs/tomd.py --precise slides.pptx    # PPTX with Docling
+uv run docs/tomd.py -o notes.md draft.docx   # chosen output name
+uv run docs/tomd.py --stdout page.html | pbcopy
+uv run docs/tomd.py -f *.docx                # overwrite existing .md files
 ```
 
-On the author's Mac the zsh function `filedot` (in the `dotfiles` repository) runs it.
+On the author's Mac the zsh function `tomd` (in the `dotfiles` repository) runs it.
 
 ### Requirements
 
@@ -87,7 +87,7 @@ is 1 when at least one file failed, 2 for wrong options, 0 otherwise.
 
 ### Tests
 
-`tests/test_filedot.py`, run by `./check.sh`:
+`tests/test_tomd.py`, run by `./check.sh`:
 
 - routing, argument checks and sizes as pure functions;
 - the whole flow with fake `markitdown` and `docling` commands first on `PATH` (no real tool
@@ -98,7 +98,7 @@ is 1 when at least one file failed, 2 for wrong options, 0 otherwise.
   They take about 25 seconds, mostly Docling loading its models.
 
 ```bash
-python3 -m unittest tests.test_filedot -v
+python3 -m unittest tests.test_tomd -v
 ```
 
 ### Limitations
